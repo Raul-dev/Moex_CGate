@@ -3,10 +3,12 @@
     "PositionHttpService": {
       "commandName": "Project",
       "launchBrowser": true,
+      "launchUrl": "position/1",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "HttpPort": "8085"
       },
-      "applicationUrl": "https://localhost:57464;http://localhost:57465"
+      "applicationUrl": "http://localhost:8085"
     }
   }
 }

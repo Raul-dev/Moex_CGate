@@ -22,18 +22,7 @@ BEGIN
     ALTER LOGIN [CGateUser] ENABLE;
 END
 GO
--- ПОМОЖЕТ ТУТ: Включаем AllowInProcess для провайдера OLE DB v19 перед созданием линков
-IF IS_SRVROLEMEMBER('sysadmin') = 1
-BEGIN
-    EXEC master.dbo.sp_MSset_oledb_prop N'MSOLEDBSQL19', N'AllowInProcess', 1;
-    PRINT 'Свойство AllowInProcess для MSOLEDBSQL19 успешно включено.';
-    EXEC master.dbo.sp_MSset_oledb_prop N'MSOLEDBSQL19', N'DynamicParameters', 1
 
-END
-ELSE
-BEGIN
-    PRINT 'ВНИМАНИЕ: Недостаточно прав (не sysadmin) для настройки свойств OLE DB провайдера.';
-END
 GO
 -- 1. Задаем хэш вашей сборки в переменную (обязательно в формате BINARY)
 DECLARE @assemblyHash BINARY(64) = 0x2F5E0553A85BA199C3C804593A5E8444CDBBA1F8E1EBD9F105148E368193CEC67A70812CD5024843FA14DB2091A210B77AD43BA503F33D1E85511AB4C78F771B

@@ -21,6 +21,7 @@ services:
     container_name: perf-http
     ports:
       - "8080:8080"
+      - "50051:50051" # Для нового gRPC
     restart: unless-stopped
 
 # ---------------------------------------------------------------------------

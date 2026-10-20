@@ -9,5 +9,12 @@
   </PropertyGroup>
 
   <Import Project="..\Share\Share.projitems" Label="Shared" Condition="Exists('..\Share\Share.projitems')" />
+  <ItemGroup>
+  <PackageReference Include="Grpc.AspNetCore" Version="2.*" />
+  <PackageReference Include="Grpc.AspNetCore.Server.Reflection" Version="2.84.0" />
+</ItemGroup>
 
+<ItemGroup>
+  <Protobuf Include="Protos\position.proto" GrpcServices="Server" />
+</ItemGroup>
 </Project>

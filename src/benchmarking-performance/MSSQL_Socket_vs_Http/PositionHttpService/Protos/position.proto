@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+option csharp_namespace = "SqlPerf";
+
+service PositionGrpcService {
+  rpc GetPosition (PositionRequest) returns (PositionResponse);
+}
+
+message PositionRequest {
+  int32 id = 1;
+}
+
+message PositionResponse {
+  bytes raw_json = 1; 
+}

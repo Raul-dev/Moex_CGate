@@ -13,5 +13,17 @@
   </ItemGroup>
 
   <Import Project="..\Share\Share.projitems" Label="Shared" Condition="Exists('..\Share\Share.projitems')" />
+  <ItemGroup>
+    <PackageReference Include="Grpc.Net.Client" Version="2.*" />
+    <PackageReference Include="Google.Protobuf" Version="3.*" />
+    <PackageReference Include="Grpc.Tools" Version="2.*" PrivateAssets="All" />
+  </ItemGroup>
 
-</Project>
+  <ItemGroup>
+    <Folder Include="Protos\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="..\PositionHttpService\Protos\position.proto" GrpcServices="Both" />
+  </ItemGroup>    
+  </Project>
