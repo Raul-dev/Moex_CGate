@@ -1,6 +1,11 @@
+﻿
 /*
+SELECT * FROM [audit].[LogTextBuffer]
+SELECT * FROM [audit].[LogText]
+COMMIT
+[audit].[load_LogText]
 */
-CREATE     PROCEDURE [audit].[load_LogText]
+CREATE      PROCEDURE [audit].[load_LogText]
   @SessionId         bigint         = NULL,
   @BufferHistoryMode tinyint        = 0,   -- 0 - Do not delete the buffering history.
                                            -- 1 - Delete the buffering history.
@@ -51,7 +56,6 @@ CREATE TABLE #LockedList (
 )
 
 BEGIN TRY
-  BEGIN TRANSACTION
 
     IF @AuditEnable IS NOT NULL
         EXEC [audit].[sp_LogStart] @AuditEnable = @AuditEnable, @ProcedureName = @ProcedureName, @ProcedureParams = @ProcedureParams, @LogID = @LogID OUTPUT
@@ -79,9 +83,10 @@ BEGIN TRY
     BEGIN
 
         EXEC [audit].[sp_LogFinish] @LogID = @LogID, @RowCount = 0, @ProcedureInfo = 'Empty buffer'
-        COMMIT TRANSACTION
         RETURN 0
     END
+    
+    BEGIN TRANSACTION
 
     INSERT [audit].[LogText](
         [ObjectId],
@@ -98,18 +103,21 @@ BEGIN TRY
         [SPID]
     )
     SELECT
-        [ObjectId]      = TRY_CAST(ObjectId AS int),
-        [KeyField]      = NULLIF([KeyField],'NULL'),
-        [KeyValue]      = NULLIF([KeyValue],'NULL'),
-        [MessageCode]   = NULLIF([MessageCode],'NULL'),
-        [Message]       = NULLIF([Message],'NULL'),
+        [ObjectId]         = TRY_CAST(ObjectId AS int),
+        [KeyField]         = NULLIF([KeyField],'NULL'),
+        -- Перевод строки в bigint, с защитой от NULL (если нужно, можно тоже обернуть в ISNULL)
+        [KeyValue]         = TRY_CAST(NULLIF([KeyValue],'NULL') AS bigint), 
+        [MessageCode]      = NULLIF([MessageCode],'NULL'),
+        [Message]          = NULLIF([Message],'NULL'),
         [TransactionCount] = TRY_CAST([TransactionCount] AS int),
-        [DateCreate]    = [DateCreate],
-        [SysDbName]     = NULLIF([SysDbName],'NULL'),
-        [SysUserName]   = NULLIF([SysUserName],'NULL'),
-        [SysHostName]   = NULLIF([SysHostName],'NULL'),
-        [SysAppName]    = NULLIF([SysAppName],'NULL'),
-        [SPID]          = TRY_CAST([SPID] AS int)
+        
+        -- Заполнение NOT NULL полей на случай, если в JSON пришел NULL или текст 'NULL'
+        [DateCreate]       = ISNULL(TRY_CAST([DateCreate] AS datetime2(4)), GetDate()),
+        [SysDbName]        = ISNULL(NULLIF([SysDbName],'NULL'), DB_NAME()),
+        [SysUserName]      = ISNULL(NULLIF([SysUserName],'NULL'), ORIGINAL_LOGIN()),
+        [SysHostName]      = ISNULL(NULLIF([SysHostName],'NULL'), HOST_NAME()),
+        [SysAppName]       = ISNULL(NULLIF([SysAppName],'NULL'), APP_NAME()),
+        [SPID]             = ISNULL(TRY_CAST([SPID] AS int), 0)
     FROM [audit].[LogTextBuffer] b
     OUTER APPLY OPENJSON(b.MessageBody,'$')
     WITH
@@ -119,7 +127,7 @@ BEGIN TRY
         [KeyValue]     varchar(128)  '$[2]',
         [MessageCode]  varchar(50)   '$[3]',
         [Message]      varchar(50)   '$[4]',
-        [TransactionCount] varchar(50)  '$[5]',
+        [TransactionCount] varchar(max)  '$[5]',
         [DateCreate]   datetime2(4)  '$[6]',
         [SysDbName]    varchar(128)  '$[7]',
         [SysUserName]  varchar(256)  '$[8]',
@@ -131,18 +139,21 @@ BEGIN TRY
     SET @BufferId = (SELECT MAX([BufferId]) FROM #LockedList)
     IF @Debug = 1 BEGIN
         SELECT
-            [ObjectId]      = TRY_CAST(ObjectId AS int),
-            [KeyField]      = NULLIF([KeyField],'NULL'),
-            [KeyValue]      = NULLIF([KeyValue],'NULL'),
-            [MessageCode]   = NULLIF([MessageCode],'NULL'),
-            [Message]       = NULLIF([Message],'NULL'),
-            [TransactionCount] = TRY_CAST([TransactionCount] AS int),
-            [DateCreate]    = [DateCreate],
-            [SysDbName]     = NULLIF([SysDbName],'NULL'),
-            [SysUserName]   = NULLIF([SysUserName],'NULL'),
-            [SysHostName]   = NULLIF([SysHostName],'NULL'),
-            [SysAppName]    = NULLIF([SysAppName],'NULL'),
-            [SPID]          = TRY_CAST([SPID] AS int)
+          [ObjectId]         = TRY_CAST(ObjectId AS int),
+          [KeyField]         = NULLIF([KeyField],'NULL'),
+          -- Перевод строки в bigint, с защитой от NULL (если нужно, можно тоже обернуть в ISNULL)
+          [KeyValue]         = TRY_CAST(NULLIF([KeyValue],'NULL') AS bigint), 
+          [MessageCode]      = NULLIF([MessageCode],'NULL'),
+          [Message]          = NULLIF([Message],'NULL'),
+          [TransactionCount] = TRY_CAST([TransactionCount] AS int),
+        
+          -- Заполнение NOT NULL полей на случай, если в JSON пришел NULL или текст 'NULL'
+          [DateCreate]       = ISNULL(TRY_CAST([DateCreate] AS datetime2(4)), GetDate()),
+          [SysDbName]        = ISNULL(NULLIF([SysDbName],'NULL'), DB_NAME()),
+          [SysUserName]      = ISNULL(NULLIF([SysUserName],'NULL'), ORIGINAL_LOGIN()),
+          [SysHostName]      = ISNULL(NULLIF([SysHostName],'NULL'), HOST_NAME()),
+          [SysAppName]       = ISNULL(NULLIF([SysAppName],'NULL'), APP_NAME()),
+          [SPID]             = ISNULL(TRY_CAST([SPID] AS int), 0)
         FROM [audit].[LogTextBuffer] b
         OUTER APPLY OPENJSON(b.MessageBody,'$')
         WITH
@@ -151,7 +162,7 @@ BEGIN TRY
             [KeyField]     varchar(128)  '$[1]',
             [KeyValue]     varchar(128)  '$[2]',
             [MessageCode]  varchar(50)   '$[3]',
-            [Message]      varchar(50)   '$[4]',
+            [Message]      varchar(max)   '$[4]',
             [TransactionCount] varchar(50)  '$[5]',
             [DateCreate]   datetime2(4)  '$[6]',
             [SysDbName]    varchar(128)  '$[7]',
@@ -170,9 +181,9 @@ BEGIN TRY
     FROM [audit].[LogTextBuffer] AS b
     INNER JOIN #LockedList l ON l.[BufferId] = b.[BufferId]
 
-    EXEC [audit].[sp_LogFinish] @LogID = @LogID, @RowCount = @RowCount
-
   COMMIT TRANSACTION
+
+  EXEC [audit].[sp_LogFinish] @LogID = @LogID, @RowCount = @RowCount
 
   IF @BufferHistoryMode = 1 AND NOT EXISTS (SELECT 1 FROM [audit].[LogTextBuffer] WHERE [IsError] = 1)
   BEGIN

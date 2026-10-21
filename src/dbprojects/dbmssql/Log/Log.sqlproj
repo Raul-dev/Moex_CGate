@@ -16,7 +16,7 @@
     <ModelCollation>1049,CI</ModelCollation>
     <DefaultFileStructure>BySchemaAndSchemaType</DefaultFileStructure>
     <DeployToDatabase>True</DeployToDatabase>
-    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <TargetLanguage>CS</TargetLanguage>
     <AppDesignerFolder>Properties</AppDesignerFolder>
     <SqlServerVerification>False</SqlServerVerification>
@@ -25,6 +25,7 @@
     <DefaultCollation>Cyrillic_General_CI_AS</DefaultCollation>
     <AllowSnapshotIsolation>True</AllowSnapshotIsolation>
     <Trustworthy>True</Trustworthy>
+    <TargetFrameworkProfile />
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
     <OutputPath>bin\Release\</OutputPath>
@@ -154,20 +155,13 @@
     </None>
   </ItemGroup>
   <ItemGroup>
-    <None Include="Assemblies\RabbitMQSqlClr4.dll" />
-    <None Include="Assemblies\RabbitMQ.Client.dll" />
     <None Include="ScriptsFolder\dbdeploy.ps1" />
     <None Include="ScriptsFolder\MSqlDeploymentFunc.psm1" />
+    <None Include="Assemblies\RabbitMQSqlClr48.dll" />
+    <None Include="Assemblies\RabbitMQ.Client.dll" />
+    <None Include="Assemblies\Microsoft.Diagnostics.Tracing.EventSource.dll" />
   </ItemGroup>
   <ItemGroup>
-    <Reference Include="RabbitMQSqlClr4">
-      <HintPath>Assemblies\RabbitMQSqlClr4.dll</HintPath>
-      <SqlAssemblyName>RabbitMQSqlClr4</SqlAssemblyName>
-      <IsModelAware>True</IsModelAware>
-      <GenerateSqlClrDdl>False</GenerateSqlClrDdl>
-      <SqlOwnerName>rmq</SqlOwnerName>
-      <SqlPermissionSet>UNSAFE</SqlPermissionSet>
-    </Reference>
     <Reference Include="RabbitMQ.Client">
       <HintPath>Assemblies\RabbitMQ.Client.dll</HintPath>
       <SqlAssemblyName>RabbitMQ.Client</SqlAssemblyName>
@@ -175,6 +169,23 @@
       <GenerateSqlClrDdl>False</GenerateSqlClrDdl>
       <SqlOwnerName>rmq</SqlOwnerName>
       <SqlPermissionSet>UNSAFE</SqlPermissionSet>
+    </Reference>
+    <Reference Include="RabbitMQSqlClr48">
+      <HintPath>Assemblies\RabbitMQSqlClr48.dll</HintPath>
+      <SqlAssemblyName>RabbitMQSqlClr48</SqlAssemblyName>
+      <IsModelAware>True</IsModelAware>
+      <GenerateSqlClrDdl>False</GenerateSqlClrDdl>
+      <SqlOwnerName>rmq</SqlOwnerName>
+      <SqlPermissionSet>UNSAFE</SqlPermissionSet>
+    </Reference>
+    <Reference Include="Microsoft.Diagnostics.Tracing.EventSource">
+      <HintPath>Assemblies\Microsoft.Diagnostics.Tracing.EventSource.dll</HintPath>
+      <SqlAssemblyName>Microsoft.Diagnostics.Tracing.EventSource</SqlAssemblyName>
+      <IsModelAware>True</IsModelAware>
+      <GenerateSqlClrDdl>False</GenerateSqlClrDdl>
+      <SqlOwnerName>rmq</SqlOwnerName>
+      <SqlPermissionSet>UNSAFE</SqlPermissionSet>
+      <IsVisible>False</IsVisible>
     </Reference>
   </ItemGroup>
   <ItemGroup>

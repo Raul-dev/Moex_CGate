@@ -1,126 +1,172 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using RabbitMQ.Client;
-using System.Threading;
 using System.Collections.Concurrent;
 using System.Net.Sockets;
+using RabbitMQ.Client;
+using Microsoft.SqlServer.Server; // Для логирования в SqlContext
 
 namespace RabbitMQSqlClr
 {
-  internal class RabbitPublisher
-  {
-
-    internal IConnection RabbitConn;
-    ConnectionFactory _connFactory;
-    private string _connString;
-    private int _channels;
-    internal int RabbitEndpointId;
-
-    readonly ConcurrentStack<IModel> _rabbitChannels = new ConcurrentStack<IModel>();
-
-
-    internal RabbitPublisher(string amqpConnString, int endPointId, int channels = 100)
+    internal class RabbitPublisher
     {
-      _connString = amqpConnString;
-      _channels = channels;
-      RabbitEndpointId = endPointId;
-    }
+        internal IConnection RabbitConn;
+        private ConnectionFactory _connFactory;
+        private readonly string _connString;
+        private readonly int _channelsCount;
+        internal int RabbitEndpointId;
 
-    internal bool InternalConnect()
-    {
-        try
+        // Вместо Stack используем ConcurrentBag — он идеален для пула потоков (Lock-Free)
+        private readonly ConcurrentBag<IModel> _rabbitChannels = new ConcurrentBag<IModel>();
+        private bool _isDisposed = false;
+
+        // СОХРАНЯЕМ СТАРЫЙ КОНСТРУКТОР С 3 ПАРАМЕТРАМИ
+        internal RabbitPublisher(string amqpConnString, int endPointId, int channels = 100)
         {
-            _connFactory = new ConnectionFactory();
-            _connFactory.Uri = new Uri(_connString);
-            _connFactory.AutomaticRecoveryEnabled = true;
-            _connFactory.TopologyRecoveryEnabled = true;
-
-            // ПРАВИЛЬНАЯ НАСТРОЙКА SOCKETFACTORY:
-            // Передаем лямбду, которая принимает семейство адресов (addressFamily)
-            _connFactory.SocketFactory = (addressFamily) =>
-            {
-                // 1. Создаем стандартный клиентский сокет .NET
-                var tcpClient = new System.Net.Sockets.TcpClient(addressFamily);
-
-                // 2. Применяем высокоскоростные оптимизации к системному сокету
-                tcpClient.NoDelay = true;             // Отключаем алгоритм Нагла (минус задержки пакетов)
-                tcpClient.SendBufferSize = 64 * 1024; // Увеличиваем буфер отправки до 64 КБ
-
-                // 3. Оборачиваем его в интерфейс ITcpClient, который требует RabbitMQ
-                return new TcpClientAdapter(tcpClient.Client);
-            };
-
-            RabbitConn = _connFactory.CreateConnection();
-
-            for (int x = 0; x < _channels; x++)
-            {
-                var ch = RabbitConn.CreateModel();
-                _rabbitChannels.Push(ch);
-            }
-            return true;
+            _connString = amqpConnString;
+            _channelsCount = channels;
+            RabbitEndpointId = endPointId;
         }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
 
-        internal bool Post(string exchange, byte[] msg, string topic)
-    {
-        // Извлекаем канал БЕЗ блокировок. 
-        // Если стек пуст, TryPop вернет false, но мы НЕ блокируем поток локом.
-        if (_rabbitChannels.TryPop(out IModel channel))
+        // СОХРАНЯЕМ СТАРЫЙ МЕТОД ИНИЦИАЛИЗАЦИИ
+        internal bool InternalConnect()
         {
             try
             {
-                // Отправка в сокет. Чтобы было максимально быстро, 
-                // убедитесь, что свойства сообщения (IBasicProperties) не создаются заново каждый раз.
-                channel.BasicPublish(exchange, topic, false, null, msg);
+                _connFactory = new ConnectionFactory();
+                _connFactory.Uri = new Uri(_connString);
+                _connFactory.AutomaticRecoveryEnabled = true;
+                _connFactory.TopologyRecoveryEnabled = true;
 
-                // Возвращаем обратно в пул
-                _rabbitChannels.Push(channel);
+                // ИСПРАВЛЕНО: Для старых версий RabbitMQ.Client преобразуем секунды в ushort
+                _connFactory.RequestedHeartbeat = (ushort)60;
+
+                // Оптимизация сокетов (алгоритм Нагла и буферы)
+                _connFactory.SocketFactory = (addressFamily) =>
+                {
+                    var tcpClient = new TcpClient(addressFamily);
+                    tcpClient.NoDelay = true;
+                    tcpClient.SendBufferSize = 64 * 1024;
+                    return new TcpClientAdapter(tcpClient.Client);
+                };
+
+                RabbitConn = _connFactory.CreateConnection();
+
+                // Сразу жестко прогреваем пул каналов
+                for (int x = 0; x < _channelsCount; x++)
+                {
+                    var ch = RabbitConn.CreateModel();
+                    _rabbitChannels.Add(ch);
+                }
+
+                LogToSqlErrorLog($"Успешно открыт пул из {_channelsCount} каналов для Endpoint {RabbitEndpointId}");
                 return true;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                if (channel != null) { try { channel.Close(); } catch { } }
-                throw;
+                LogToSqlErrorLog($"КРИТИЧЕСКИЙ СБОЙ ПОДКЛЮЧЕНИЯ К RAMPQ (Endpoint {RabbitEndpointId}): {ex.Message}");
+                return false;
             }
         }
-        else
+
+        // УЛЬТРАБЫСТРЫЙ И БЕЗОПАСНЫЙ МЕТОД ОТПРАВКИ
+        internal bool Post(string exchange, byte[] msg, string topic)
         {
-            // Экстремальный случай: если 50-100 каналов из пула внезапно кончились, 
-            // создаем канал БЕЗ лока. Да, CreateModel() на одном Connection не на 100% потокобезопасен 
-            // в старых версиях клиента, но в современном RabbitMQ.Client под .NET он оптимизирован.
-            var tCh = RabbitConn.CreateModel();
-            tCh.BasicPublish(exchange, topic, false, null, msg);
-            _rabbitChannels.Push(tCh); // Расширяем пул лениво
-            return true;
+            if (_isDisposed) return false;
+
+            // Извлекаем канал без блокировок из Lock-Free пула
+            if (_rabbitChannels.TryTake(out IModel channel))
+            {
+                try
+                {
+                    // Если канал «протух», пересоздаем его на лету
+                    if (!channel.IsOpen)
+                    {
+                        channel.Dispose();
+                        channel = RabbitConn.CreateModel();
+                    }
+
+                    // Отправка в сокет
+                    channel.BasicPublish(exchange, topic, false, null, msg);
+
+                    // Возвращаем в пул
+                    _rabbitChannels.Add(channel);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    LogToSqlErrorLog($"Сбой отправки сообщения. Восстановление канала. Ошибка: {ex.Message}");
+
+                    try { channel?.Dispose(); } catch { }
+
+                    // Восстанавливаем баланс каналов в пуле
+                    try
+                    {
+                        var newCh = RabbitConn.CreateModel();
+                        _rabbitChannels.Add(newCh);
+                    }
+                    catch { }
+
+                    throw;
+                }
+            }
+            else
+            {
+                // Экстремальный случай: если все 100 каналов заняты параллельными вызовами СУБД
+                try
+                {
+                    using (var tempChannel = RabbitConn.CreateModel())
+                    {
+                        tempChannel.BasicPublish(exchange, topic, false, null, msg);
+                    }
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    LogToSqlErrorLog($"Сбой резервного канала: {ex.Message}");
+                    return false;
+                }
+            }
+        }
+
+        // СОХРАНЯЕМ СТАРЫЙ МЕТОД SHUTDOWN ДЛЯ ЗАКРЫТИЯ
+        internal void Shutdown()
+        {
+            if (_isDisposed) return;
+            _isDisposed = true;
+
+            try
+            {
+                // Выгребаем и закрываем все каналы из пула
+                while (_rabbitChannels.TryTake(out IModel channel))
+                {
+                    try { channel.Close(); } catch { }
+                }
+
+                if (RabbitConn != null && RabbitConn.IsOpen)
+                {
+                    RabbitConn.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                LogToSqlErrorLog($"Ошибка при закрытии ресурсов: {ex.Message}");
+            }
+        }
+
+        // Логирование ошибок напрямую в подсистему логов MS SQL Server
+        private void LogToSqlErrorLog(string message)
+        {
+            try
+            {
+                if (SqlContext.IsAvailable && SqlContext.Pipe != null)
+                {
+                    SqlContext.Pipe.Send($"[SQLCLR_RABBIT_LOG]: EP_ID {RabbitEndpointId} -> {message}");
+                }
+                System.Diagnostics.Trace.WriteLine($"[SQLCLR_RABBIT_LOG]: {message}");
+            }
+            catch
+            {
+                // Предотвращаем дедлок ядра CLR при ошибках самого логера
+            }
         }
     }
-
-    internal void Shutdown()
-    {
-      try
-      {
-        IModel value;
-        while (_rabbitChannels.Count > 0)
-        {
-          if (!_rabbitChannels.TryPop(out value)) continue;
-          value.Close();
-          value = null;
-        }
-
-        RabbitConn.Close();
-      }
-      finally
-      {
-        _rabbitChannels.Clear();
-      }
-    }
-
-  }
 }

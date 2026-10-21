@@ -1,6 +1,11 @@
+﻿
 /*
+SELECT * FROM [audit].[LogTextBuffer]
+SELECT * FROM [audit].[LogText]
+COMMIT
+[audit].[load_LogText]
 */
-CREATE     PROCEDURE [audit].[load_LogText]
+CREATE      PROCEDURE [audit].[load_LogText]
   @SessionId         bigint         = NULL,
   @BufferHistoryMode tinyint        = 0,   -- 0 - Do not delete the buffering history.
                                            -- 1 - Delete the buffering history.
@@ -51,7 +56,6 @@ CREATE TABLE #LockedList (
 )
 
 BEGIN TRY
-  BEGIN TRANSACTION
 
     IF @AuditEnable IS NOT NULL
         EXEC [audit].[sp_LogStart] @AuditEnable = @AuditEnable, @ProcedureName = @ProcedureName, @ProcedureParams = @ProcedureParams, @LogID = @LogID OUTPUT
@@ -79,9 +83,10 @@ BEGIN TRY
     BEGIN
 
         EXEC [audit].[sp_LogFinish] @LogID = @LogID, @RowCount = 0, @ProcedureInfo = 'Empty buffer'
-        COMMIT TRANSACTION
         RETURN 0
     END
+    
+    BEGIN TRANSACTION
 
     INSERT [audit].[LogText](
         [ObjectId],
@@ -104,7 +109,7 @@ BEGIN TRY
         [MessageCode]   = NULLIF([MessageCode],'NULL'),
         [Message]       = NULLIF([Message],'NULL'),
         [TransactionCount] = TRY_CAST([TransactionCount] AS int),
-        [DateCreate]    = [DateCreate],
+        [DateCreate]    = ISNULL(TRY_CAST([DateCreate] AS datetime2(4)),GetDate()),
         [SysDbName]     = NULLIF([SysDbName],'NULL'),
         [SysUserName]   = NULLIF([SysUserName],'NULL'),
         [SysHostName]   = NULLIF([SysHostName],'NULL'),
@@ -137,7 +142,7 @@ BEGIN TRY
             [MessageCode]   = NULLIF([MessageCode],'NULL'),
             [Message]       = NULLIF([Message],'NULL'),
             [TransactionCount] = TRY_CAST([TransactionCount] AS int),
-            [DateCreate]    = [DateCreate],
+            [DateCreate]    = ISNULL(TRY_CAST([DateCreate] AS datetime2(4)),GetDate()),
             [SysDbName]     = NULLIF([SysDbName],'NULL'),
             [SysUserName]   = NULLIF([SysUserName],'NULL'),
             [SysHostName]   = NULLIF([SysHostName],'NULL'),
@@ -170,9 +175,9 @@ BEGIN TRY
     FROM [audit].[LogTextBuffer] AS b
     INNER JOIN #LockedList l ON l.[BufferId] = b.[BufferId]
 
-    EXEC [audit].[sp_LogFinish] @LogID = @LogID, @RowCount = @RowCount
-
   COMMIT TRANSACTION
+
+  EXEC [audit].[sp_LogFinish] @LogID = @LogID, @RowCount = @RowCount
 
   IF @BufferHistoryMode = 1 AND NOT EXISTS (SELECT 1 FROM [audit].[LogTextBuffer] WHERE [IsError] = 1)
   BEGIN
