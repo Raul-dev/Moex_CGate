@@ -55,136 +55,16 @@
 
 Служба должна не просто отправлять строку, а отдавать массив байтов строго определенного или динамического размера (в нашем случае имитируем 5 КБ полезной нагрузки — около 5120 символов JSON котировок).
 
-`using System.Net;`  
-`using System.Net.Sockets;`  
-`using System.Text;`
-
-`namespace PositionTcpService;`
-
-`public class Worker : BackgroundService`  
-`{`  
-    `private const int Port = 8888;`  
-    `private TcpListener? _listener;`  
-    `// Предзаполненный буфер котировок на 5 КБ, чтобы не тратить время на выделение памяти при каждом запросе`  
-    `private static readonly byte[] ResponseBuffer5Kb = Encoding.UTF8.GetBytes(`  
-        `"{\"status\":\"success\",\"positions\":[" +`   
-        `string.Join(",", Enumerable.Range(1, 45).Select(i => $"{{\"id\":{i},\"ticker\":\"TICK{i}\",\"price\":{100.5 + i},\"vol\":{1000 * i}}}")) +`   
-        `"]}"`  
-    `).Concat(new byte[15]).ToArray(); // Добиваем нулями ровно до размера или маркера конца`
-
-    `protected override async Task ExecuteAsync(CancellationToken stoppingToken)`  
-    `{`  
-        `_listener = new TcpListener(IPAddress.Any, Port);`  
-        `_listener.Start();`
-
-        `while (!stoppingToken.IsCancellationRequested)`  
-        `{`  
-            `try`  
-            `{`  
-                `TcpClient client = await _listener.AcceptTcpClientAsync(stoppingToken);`  
-                `client.NoDelay = true; // Отключаем задержку буферизации TCP пакетов`  
-                `_ = HandleClientAsync(client, stoppingToken);`  
-            `}`  
-            `catch (Exception) { /* логирование */ }`  
-        `}`  
-    `}`
-
-    `private async Task HandleClientAsync(TcpClient client, CancellationToken stoppingToken)`  
-    `{`  
-        `using (client)`  
-        `using (NetworkStream stream = client.GetStream())`  
-        `{`  
-            `byte[] requestBuffer = new byte[4]; // Читаем 4 байта ID`  
-            `while (!stoppingToken.IsCancellationRequested)`  
-            `{`  
-                `int bytesRead = await stream.ReadAsync(requestBuffer, 0, requestBuffer.Length, stoppingToken);`  
-                `if (bytesRead == 0) break;`
-
-                `// Отправляем наши 5 КБ данных`  
-                `await stream.WriteAsync(ResponseBuffer5Kb, 0, ResponseBuffer5Kb.Length, stoppingToken);`  
-                `await stream.FlushAsync(stoppingToken);`  
-            `}`  
-        `}`  
-    `}`  
-`}`
-
-## ---
-
 **🗄️ Шаг 2: Клиентский код SQL CLR (.NET Framework 4.8)**
 
 Этот код компилируется в DLL для SQL Server. Метод считывает данные из сокета. Так как размер ответа **5 КБ**, чтение должно происходить буферизованно до тех пор, пока сокет не отдаст весь пакет.
 
-`using System;`  
-`using System.IO;`  
-`using System.Net.Sockets;`  
-`using System.Text;`  
-`using System.Collections.Concurrent;`  
-`using System.Data.SqlTypes;`  
-`using Microsoft.SqlServer.Server;`
-
-`public class SqlSocketClient`  
-`{`  
-    `private static readonly ConcurrentBag<TcpClient> _socketPool = new ConcurrentBag<TcpClient>();`  
-    `private const string ServerIp = "127.0.0.1";`  
-    `private const int ServerPort = 8888;`  
-    `private const int ExpectedPayloadSize = 5120; // 5 KB`
-
-    `[SqlFunction(DataAccess = DataAccessKind.None, IsDeterministic = false)]`  
-    `public static SqlString SqlGetPositionFast(SqlInt32 positionId)`  
-    `{`  
-        `if (positionId.IsNull) return SqlString.Null;`
-
-        `TcpClient client = null;`  
-        `try`  
-        `{`  
-            `if (!_socketPool.TryTake(out client) || !client.Connected)`  
-            `{`  
-                `client?.Close();`  
-                `client = new TcpClient(ServerIp, ServerPort) { NoDelay = true };`  
-            `}`
-
-            `NetworkStream stream = client.GetStream();`
-
-            `// 1. Запрос (4 байта)`  
-            `byte[] requestData = BitConverter.GetBytes(positionId.Value);`  
-            `stream.Write(requestData, 0, requestData.Length);`  
-            `stream.Flush();`
-
-            `// 2. Чтение ответа ровно в 5 КБ`  
-            `byte[] responseBuffer = new byte[ExpectedPayloadSize];`  
-            `int totalBytesRead = 0;`  
-              
-            `while (totalBytesRead < ExpectedPayloadSize)`  
-            `{`  
-                `int read = stream.Read(responseBuffer, totalBytesRead, ExpectedPayloadSize - totalBytesRead);`  
-                `if (read == 0) throw new Exception("Соединение разорвано сервером.");`  
-                `totalBytesRead += read;`  
-            `}`
-
-            `string json = Encoding.UTF8.GetString(responseBuffer);`  
-            `_socketPool.Add(client); // Возврат в пул`
-
-            `return new SqlString(json);`  
-        `}`  
-        `catch (Exception ex)`  
-        `{`  
-            `client?.Close();`  
-            `return new SqlString("ERROR: " + ex.Message);`  
-        `}`  
-    `}`  
-`}`
-
-Финальный вызов из Management Studio выглядит стандартно:
-
-`SELECT dbo.fn_GetPositionFast(OrderIds) FROM ActiveOrders;`
-
-## ---
 
 **📈 Шаг 3: Тест сравнения (BenchmarkDotNet)**
 
 Для запуска бенчмарка создайте стандартное **Console Application** на C\#, подключите через NuGet пакет BenchmarkDotNet, скомпилируйте в **Release** конфигурации и запустите. \[1\]
 
-Этот тест полностью эмулирует **1000 параллельных потоков** в MS SQL (через Parallel.For), каждый из которых запрашивает пакет 5 КБ.
+Этот тест полностью эмулирует **1000 параллельных потоков** в MS SQL (через Parallel.For), каждый из которых запрашивает пакет 512Б.
 
 `using System;`  
 `using System.Net.Http;`  
@@ -201,7 +81,7 @@
 `public class NetworkProtocolsBenchmark`  
 `{`  
     `private const int ConcurrentRequests = 1000;`  
-    `private const int PayloadSize = 5120; // 5 KB`
+    `private const int PayloadSize = 512;`
 
     `// Для HTTP теста`  
     `private HttpClient _httpClient;`  
@@ -301,7 +181,7 @@
 
 **📊 Математическая оценка и ожидаемые результаты**
 
-При обработке **1000 параллельных запросов по 5 КБ** общая чистая масса данных составляет около **5 МБ** за итерацию. При этом:
+При обработке **1000 параллельных запросов по 512** общая чистая масса данных составляет около **5 МБ** за итерацию. При этом:
 
 > *   
 > * **HTTP GET (модель Kestrel/IIS)**: Каждый поток парсит HTTP-заголовки запроса и формирует HTTP-заголовки ответа (около 400–600 байт оверхеда на запрос). Итого выделяется около 600 КБ лишнего сетевого мусора. Из-за архитектуры HTTP-обработчиков контекст переключается на уровне L7.  
@@ -320,12 +200,6 @@
 > 1. **Скорость:** Постоянный TCP-сокет работает ориентировочно в **7–8 раз быстрее** на параллельных объемах, так как отсутствуют фазы Handshake (установления сессии) и парсинга заголовков HTTP.  
 > 2. **Память:** Выделение памяти внутри SQL Server снижается почти в **3 раза**. Для MS SQL это критично, так как сборщик мусора (GC) внутри домена базы данных при частых вызовах функции GetHttp может вызывать кратковременные фризы выполнения основных запросов.
 
-Если вы будете разворачивать проект, подскажите:
-
-> * Нужен ли вам **скрипт автоматической сборки (CI/CD)** для упаковки .NET Framework DLL, чтобы не переносить её на сервер вручную?  
-> * Требуется ли добавить в архитектуру **шифрование данных (SSL/TLS)** поверх сокетов, если данные котировок конфиденциальны?
-
-\[1\] [https\://benchmarkdotnet.org](https://benchmarkdotnet.org/articles/overview.html)
 
 ---
 
