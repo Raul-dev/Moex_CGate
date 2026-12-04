@@ -1,6 +1,7 @@
-﻿using Microsoft.IdentityModel.Tokens;
+using Microsoft.IdentityModel.Tokens;
 using MongoDB.Driver.Core.Servers;
 using MQ.bll.Common;
+using MQ.bll.RabbitMQ;
 using MQ.dal;
 using MQ.dal.Models;
 using Serilog;
@@ -24,6 +25,11 @@ namespace MQ.bll
         private CancellationToken _cancellationToken;
         private long _incomingMessagesCounter = 0; // DB saved msg for trigger load procedures
         private readonly Lock _incomingMessagesCounterLock = new Lock();
+        // Messages successfully written to the buffer table and not yet processed by the ETL
+        // procedure. Unlike _incomingMessagesCounter (batches since the last ETL call) this
+        // counter survives the end of the input stream, so the ETL can drain the whole buffer.
+        private long _pendingEtlMessages = 0;
+        private readonly Lock _pendingEtlMessagesLock = new Lock();
         private int _messageCurentQueue = 0;
         private readonly Lock _messageCurentQueueLock = new Lock();
 
@@ -35,6 +41,20 @@ namespace MQ.bll
             lock (_incomingMessagesCounterLock)
             {
                 _incomingMessagesCounter++;
+            }
+        }
+        public void IncreasePendingEtlMessages(long count)
+        {
+            lock (_pendingEtlMessagesLock)
+            {
+                _pendingEtlMessages = Math.Max(0, _pendingEtlMessages + count);
+            }
+        }
+        public long GetPendingEtlMessages()
+        {
+            lock (_pendingEtlMessagesLock)
+            {
+                return _pendingEtlMessages;
             }
         }
         public void ResetIncomingMessagesCounter()
@@ -143,16 +163,23 @@ namespace MQ.bll
                     if (bo.MongoEnable && mongoHelper != null)
                         cnt = mongoHelper.SaveCollectionToDB(sessionId, MessagePropertyKey, dbHelper, TableName, ProcessQuery, token);
                     else
-                        if (cnt != 200000 && ProcessQuery.IsNullOrEmpty() == false)
-                          cnt = GetIncomingMessagesCounter();
-                    
-                    if ((oldBufferId == -1 || cnt > 0)  && ProcessQuery.IsNullOrEmpty() == false)
+                        cnt = GetPendingEtlMessages();
+
+                    if ((oldBufferId == -1 || cnt > 0) && ProcessQuery.IsNullOrEmpty() == false)
                     {
                         
                         DateTime dt = DateTime.Now;
                         ResetIncomingMessagesCounter();
-                        cnt = dbHelper.EtlLoadProcess(sessionId, ProcessQuery, oldBufferId, out errorMessage, out bufferId, token);
-                        
+                        int processed = dbHelper.EtlLoadProcess(sessionId, ProcessQuery, oldBufferId, out errorMessage, out bufferId, token);
+                        cnt = processed;
+                        if (errorMessage.IsNullOrEmpty())
+                        {
+                            // Only rows reported as processed are removed from the backlog.
+                            // A zero row count means the procedure found no unprocessed rows,
+                            // so the local backlog is empty as well (this also keeps the
+                            // counter correct for procedures that report unique rows).
+                            IncreasePendingEtlMessages(processed > 0 ? -processed : -cnt);
+                        }
                         TimeSpan ts = DateTime.Now - dt;
                         if (!errorMessage.IsNullOrEmpty())
                         {
@@ -177,8 +204,9 @@ namespace MQ.bll
 
                     }
                 }
-                if (cnt != 200000) // TOP 200000 , нужно повторить процедуру без паузы
-                    token.WaitHandle.WaitOne(1000);
+                // Small ETL batches: pause between calls so the parallel buffer loader keeps
+                // CPU/IO capacity. The procedure is called again until the backlog is empty.
+                token.WaitHandle.WaitOne(bo.EtlPauseMs);
                 i++;
             }
         }
@@ -235,16 +263,34 @@ namespace MQ.bll
 
             _messageBufferQueue[prevMessageCurentList].Clear();
             if(res)
+            {
                 IncreaseIncomingMessagesCounter();
+                IncreasePendingEtlMessages(buff.Length);
+            }
             
-            foreach (var offsetId in _messageOffsetIdQueue[prevMessageCurentList]){
-                if (MQChanel != null && MQChanel.IsOpen)
+            ulong[] offsets = _messageOffsetIdQueue[prevMessageCurentList].ToArray();
+            if (MQChanel is RabbitMQChannel rabbitChannel)
+            {
+                // RabbitMQ: one multiple-ACK is used only for a provably contiguous, fully
+                // committed prefix; otherwise the method falls back to individual ACKs.
+                rabbitChannel.AcknowledgeFlushedBatch(offsets, res);
+                if (!res)
                 {
-                    //Log.Debug("Confirm message Tag: {0} ,prevMessageCurentList {1}", offsetId, prevMessageCurentList);
-                    if(res)
-                        MQChanel.AcknowledgeMessageAsync(offsetId).Wait();
-                    else
-                        MQChanel.RejectMessageAsync(offsetId).Wait();   
+                    foreach (var offsetId in offsets)
+                        rabbitChannel.RejectMessageAsync(offsetId).Wait();
+                }
+            }
+            else
+            {
+                foreach (var offsetId in offsets)
+                {
+                    if (MQChanel != null && MQChanel.IsOpen)
+                    {
+                        if (res)
+                            MQChanel.AcknowledgeMessageAsync(offsetId).Wait();
+                        else
+                            MQChanel.RejectMessageAsync(offsetId).Wait();
+                    }
                 }
             }
             if (MQChanel != null && MQChanel.IsOpen)

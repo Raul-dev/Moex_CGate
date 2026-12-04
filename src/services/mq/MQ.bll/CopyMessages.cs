@@ -220,12 +220,12 @@ public class CopyMessages
 
 
 
-                var body = Encoding.UTF8.GetString(message.Body.ToArray());
+                var body = Encoding.UTF8.GetString(message.Body.Span);
                 // BasicGetResult.BasicProperties — same fields as BasicDeliverEventArgs.BasicProperties
                 var msgKey = message.BasicProperties.Type ?? "Unknown";       // -> [msg_key]
                 var msgId = message.BasicProperties.MessageId ?? Guid.NewGuid().ToString(); // -> [msg_id]
 
-                Log.Debug("CopyMsg message: msg_id={MsgId}, msg_key={MsgKey}", msgId, msgKey);
+                Log.Verbose("CopyMsg message: msg_id={MsgId}, msg_key={MsgKey}", msgId, msgKey);
 
 
 

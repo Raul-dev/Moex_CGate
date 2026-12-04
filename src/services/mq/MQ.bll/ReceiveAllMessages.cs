@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
 using MQ.bll.Common;
 using MQ.bll.Kafka;
@@ -50,7 +50,11 @@ namespace MQ.bll
                     return;
                 }
                 else
+                {
                     Log.Information("Database Server:{0}, DB:{1}", _option.DataBaseServSettings.ServerName, _option.DataBaseServSettings.DataBase);
+                    Log.Information("Effective mode: IsMultipleMessages={0} (batch buffer insert), IsConfirmMsgAndRemoveFromQueue={1}, SessionMode={2}, Prefetch={3}, DiagnosticNoSql={4}",
+                        _option.IsMultipleMessages, _option.IsConfirmMsgAndRemoveFromQueue, _option.SessionMode, _option.RabbitPrefetchCount, _option.IsDiagnosticNoSql);
+                }
                 //For Debug
                 //Log.Information(_option.DataBaseServSettings.GetConnection());
                 _MQSession = new MQSession(_option, _cancellationToken);
@@ -128,7 +132,7 @@ namespace MQ.bll
 
                 }
 
-                token.WaitHandle.WaitOne(1000);
+                token.WaitHandle.WaitOne(_option.BulkFlushIntervalMs);
                 i++;
             }
         }

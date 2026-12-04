@@ -1,4 +1,4 @@
-/*
+﻿/*
 SPECTRA 730
 SELECT * FROM [crs].[OrdersLogBuffer] WHERE [UpdatedAt] = '19000101'
 SELECT count(*) FROM [crs].[OrdersLog]
@@ -40,7 +40,7 @@ SET XACT_ABORT OFF
 
 
 SET TRANSACTION ISOLATION LEVEL SNAPSHOT
---SNAPSHOT работает в 2 раза быстрее
+--SNAPSHOT СЂР°Р±РѕС‚Р°РµС‚ РІ 2 СЂР°Р·Р° Р±С‹СЃС‚СЂРµРµ
 --SET TRANSACTION ISOLATION LEVEL READ COMMITTED
 --SET DEADLOCK_PRIORITY LOW
 DECLARE @MinDate datetime2(4) = DATEFROMPARTS(1900, 01, 01),
@@ -108,15 +108,19 @@ BEGIN TRY
     IF @AuditEnable IS NOT NULL 
         EXEC [audit].[sp_LogStart] @AuditEnable = @AuditEnable, @ProcedureName = @ProcedureName, @ProcedureParams = @ProcedureParams, @LogID = @LogID OUTPUT
 
+    -- 20000 (not 200000): moderate ETL batches keep per-call overhead low enough to
+    -- sustain a 7k msg/s input stream, while reducing CPU/tempdb/log contention with the
+    -- parallel buffer loader compared with 200k batches. The ETL thread keeps calling this
+    -- procedure until the buffer is empty, so the final state is unchanged.
     IF ISNULL(@BufferId, 0) = 0
       INSERT INTO #LockedList
-      SELECT TOP 200000 [BufferId], [MessageId], [MessageTypeId]
+      SELECT TOP 20000 [BufferId], [MessageId], [MessageTypeId]
       FROM [crs].[OrdersLogBuffer] b 
       WHERE b.[UpdatedAt] = @MinDate
       ORDER BY [BufferId]
     ELSE
       INSERT INTO #LockedList
-      SELECT TOP 200000 [BufferId], [MessageId], [MessageTypeId]
+      SELECT TOP 20000 [BufferId], [MessageId], [MessageTypeId]
       FROM [crs].[OrdersLogBuffer] b 
       WHERE [BufferId] >= @BufferId
         AND b.[UpdatedAt] = @MinDate
