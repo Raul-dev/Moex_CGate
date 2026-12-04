@@ -67,11 +67,11 @@
 
             <WrapPanel Grid.Row="0">
                 <Button x:Name="ProbeButton" Content="Проверить связь" Width="140" Height="30" Margin="0,0,8,8" Click="Probe_Click"/>
-                <Button x:Name="RabbitButton" Content="Открыть RabbitMQ" Width="150" Height="30" Margin="0,0,8,8" Click="OpenRabbit_Click"/>
                 <Button x:Name="StartButton" Content="Старт" Width="90" Height="30" Margin="0,0,8,8" Click="Start_Click"/>
                 <Button x:Name="StopButton" Content="Стоп" Width="90" Height="30" Margin="0,0,8,8" Click="Stop_Click" IsEnabled="False"/>
                 <Button x:Name="DryRunButton" Content="Dry-run" Width="90" Height="30" Margin="0,0,8,8" Click="DryRun_Click"/>
                 <Button x:Name="SampleButton" Content="Пример сообщения" Width="160" Height="30" Margin="0,0,8,8" Click="Sample_Click"/>
+                <Button x:Name="RabbitButton" Content="Открыть RabbitMQ" Width="150" Height="30" Margin="0,0,8,8" Click="OpenRabbit_Click"/>
             </WrapPanel>
 
             <GroupBox Grid.Row="1" Header="Метрики" Padding="8" Margin="0,0,0,8">
