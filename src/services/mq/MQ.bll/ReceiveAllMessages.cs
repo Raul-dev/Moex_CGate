@@ -156,12 +156,18 @@ namespace MQ.bll
                         Log.Debug($@"Starting Consumer subscription.");
 
                         await _channel!.InitSetup(_MQSession, false, true);
+                        // Channel must be visible to MQMessagePropertyKey before the first
+                        // bulk flush: otherwise the first batch is inserted but never ACKed
+                        // (delivery tags 1..N stay unacked and prefetch stops forever).
+                        _MQSession.SetChannel(_channel);
                         if (_option.IsMultipleMessages)
                             StartBulkThread();
                     }
                     else
+                    {
                         await _channel!.InitSetup(_MQSession, false, false);
-                    _MQSession.SetChannel(_channel);
+                        _MQSession.SetChannel(_channel);
+                    }
                 }catch(Exception ex)
                 {
                     _errorMessage += ex.Message + ";";

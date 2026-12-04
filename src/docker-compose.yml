@@ -37,9 +37,11 @@ services:
       - ServiceWebMsgSettings__Workers__1__RabbitMQServSettings__Host=${RABBIT_SERVER:-host.docker.internal}
       - ServiceWebMsgSettings__Workers__2__RabbitMQServSettings__Host=${RABBIT_SERVER:-host.docker.internal}      # Batch buffer writes for the order/shard workers (row-by-row is ~1k msg/s).
       - ServiceWebMsgSettings__Workers__0__IsMultipleMessages=true
-      - ServiceWebMsgSettings__Workers__0__BufferFlushIntervalMs=500
+      - ServiceWebMsgSettings__Workers__0__BufferFlushIntervalMs=${MQ_FLUSH_MS:-500}
+      - ServiceWebMsgSettings__Workers__0__RabbitPrefetchCount=${MQ_PREFETCH:-50000}
       - ServiceWebMsgSettings__Workers__1__IsMultipleMessages=true
-      - ServiceWebMsgSettings__Workers__1__BufferFlushIntervalMs=500
+      - ServiceWebMsgSettings__Workers__1__BufferFlushIntervalMs=${MQ_FLUSH_MS:-500}
+      - ServiceWebMsgSettings__Workers__1__RabbitPrefetchCount=${MQ_PREFETCH:-50000}
       - ServiceWebMsgSettings__Workers__0__DataBaseServSettings__ServerType=mssql 
       - ServiceWebMsgSettings__Workers__0__DataBaseServSettings__ServerName=${MQ_SERVER:-host.docker.internal}
       - ServiceWebMsgSettings__Workers__0__DataBaseServSettings__ClientName=${MQ_CLIENTNAME:-client1}

@@ -13,7 +13,9 @@ Param (
     [parameter(Mandatory=$false)][bool]$IsDockerSql=$false,
     [parameter(Mandatory=$false)][bool]$IsRecreateDockerContainer=$true,
     [parameter(Mandatory=$false)][bool]$NoLoadTester=$false,
-    [parameter(Mandatory=$false)][bool]$NoRabbitBrowser=$false
+    [parameter(Mandatory=$false)][bool]$NoRabbitBrowser=$false,
+    [parameter(Mandatory=$false)][int]$MqPrefetch=50000,
+    [parameter(Mandatory=$false)][int]$MqFlushMs=500
   )
   
 function Test-Administrator  
@@ -263,6 +265,9 @@ try{
             }
         }
     }
+    # Параметры MQ-воркера: префетч и интервал сброса буфера (compose подставляет их).
+    $env:MQ_PREFETCH = "$MqPrefetch"
+    $env:MQ_FLUSH_MS = "$MqFlushMs"
     if(-Not (Test-Docker)){
         throw "DOCKER is not running. Visit and download https://docs.docker.com/docker-for-windows/install/ "
     }
