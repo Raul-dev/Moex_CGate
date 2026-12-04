@@ -108,9 +108,11 @@ Install-Module VSSetup -Scope AllUsers
 ./start.ps1
 ```
 
-`start.ps1` также собирает и запускает WPF-публикатор `MoexLoadTester` (отключить:
-`./start.ps1 -NoLoadTester`). Утилита читает сообщения из `mq.MessageQueue` и публикует
-их в тестовую очередь `Cgate_FORTS_TRADE_REPL_TEST` в формате CGate (`Type=crs.OrdersLog`).
+`start.ps1` также открывает RabbitMQ Management UI в браузере (логин/пароль копируются
+в буфер обмена; отключить: `-NoRabbitBrowser`) и собирает/запускает WPF-публикатор
+`MoexLoadTester` (отключить: `-NoLoadTester`). Утилита читает сообщения из
+`mq.MessageQueue` и публикует их в очередь `Cgate_FORTS_TRADE_REPL` в формате CGate
+(`Type=crs.OrdersLog`).
 
 Ручная сборка/запуск:
 

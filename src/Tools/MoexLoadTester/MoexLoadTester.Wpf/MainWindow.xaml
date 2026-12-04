@@ -31,8 +31,10 @@
                     <TextBlock Text="RabbitMQ" FontWeight="Bold" Margin="0,2,0,4"/>
                     <TextBlock Text="Хост" Margin="0,4,0,2"/>
                     <TextBox x:Name="RabbitHostBox" Text="localhost"/>
-                    <TextBlock Text="Порт" Margin="0,6,0,2"/>
+                    <TextBlock Text="Порт AMQP" Margin="0,6,0,2"/>
                     <TextBox x:Name="RabbitPortBox" Text="5672"/>
+                    <TextBlock Text="Порт Management UI" Margin="0,6,0,2"/>
+                    <TextBox x:Name="RabbitManagementPortBox" Text="15672"/>
                     <TextBlock Text="VirtualHost" Margin="0,6,0,2"/>
                     <TextBox x:Name="VirtualHostBox" Text="/"/>
                     <TextBlock Text="Пользователь" Margin="0,6,0,2"/>
@@ -65,6 +67,7 @@
 
             <WrapPanel Grid.Row="0">
                 <Button x:Name="ProbeButton" Content="Проверить связь" Width="140" Height="30" Margin="0,0,8,8" Click="Probe_Click"/>
+                <Button x:Name="RabbitButton" Content="Открыть RabbitMQ" Width="150" Height="30" Margin="0,0,8,8" Click="OpenRabbit_Click"/>
                 <Button x:Name="StartButton" Content="Старт" Width="90" Height="30" Margin="0,0,8,8" Click="Start_Click"/>
                 <Button x:Name="StopButton" Content="Стоп" Width="90" Height="30" Margin="0,0,8,8" Click="Stop_Click" IsEnabled="False"/>
                 <Button x:Name="DryRunButton" Content="Dry-run" Width="90" Height="30" Margin="0,0,8,8" Click="DryRun_Click"/>

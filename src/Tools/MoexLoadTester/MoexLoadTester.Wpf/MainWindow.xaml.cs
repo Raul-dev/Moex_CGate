@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Threading.Tasks;
@@ -57,6 +58,33 @@ public partial class MainWindow : Window
 
     private static double Dbl(string text, double fallback) =>
         double.TryParse(text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : fallback;
+
+    private void OpenRabbit_Click(object sender, RoutedEventArgs e)
+    {
+        var host = RabbitHostBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(host)) host = "localhost";
+        // WPF работает на хосте: имя контейнера rabbit снаружи не резолвится.
+        if (host.Equals("rabbit", StringComparison.OrdinalIgnoreCase)) host = "localhost";
+        var port = Int(RabbitManagementPortBox.Text, 15672);
+        var url = $"http://{host}:{port}/";
+        var credentials = $"{RabbitUserBox.Text.Trim()} / {RabbitPasswordBox.Password}";
+        try
+        {
+            Clipboard.SetText(credentials);
+            Log("Логин/пароль RabbitMQ скопированы в буфер обмена.");
+        }
+        catch { /* буфер обмена может быть занят */ }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            Log($"Открыт {url} (логин/пароль — в буфере обмена).");
+        }
+        catch (Exception ex)
+        {
+            Log("ОШИБКА открытия RabbitMQ: " + ex.Message);
+        }
+    }
 
     private async void Probe_Click(object sender, RoutedEventArgs e)
     {

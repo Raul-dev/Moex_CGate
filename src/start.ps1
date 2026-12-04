@@ -12,7 +12,8 @@ Param (
     [parameter(Mandatory=$false)][bool]$IsUpdate=$false,
     [parameter(Mandatory=$false)][bool]$IsDockerSql=$false,
     [parameter(Mandatory=$false)][bool]$IsRecreateDockerContainer=$true,
-    [parameter(Mandatory=$false)][bool]$NoLoadTester=$false
+    [parameter(Mandatory=$false)][bool]$NoLoadTester=$false,
+    [parameter(Mandatory=$false)][bool]$NoRabbitBrowser=$false
   )
   
 function Test-Administrator  
@@ -218,6 +219,28 @@ try{
         } catch {
         }
         exit
+    }
+    # Открыть RabbitMQ Management UI в браузере, когда брокер поднимется.
+    # Пароль в URL браузеры не подставляют в форму логина, поэтому логин/пароль
+    # копируются в буфер обмена для вставки.
+    if (-not $NoRabbitBrowser) {
+        $rabbitUrl = 'http://localhost:15672/'
+        Start-Job -ScriptBlock {
+            param($url)
+            for ($i = 0; $i -lt 90; $i++) {
+                $client = New-Object System.Net.Sockets.TcpClient
+                try {
+                    $iar = $client.BeginConnect('localhost', 15672, $null, $null)
+                    if ($iar.AsyncWaitHandle.WaitOne(1000) -and $client.Connected) {
+                        Start-Process $url
+                        return
+                    }
+                } catch { } finally { $client.Close() }
+                Start-Sleep -Seconds 2
+            }
+        } -ArgumentList $rabbitUrl | Out-Null
+        try { Set-Clipboard -Value 'admin / admin' } catch { }
+        Write-Host 'RabbitMQ UI: http://localhost:15672/  (admin / admin скопированы в буфер обмена)' -ForegroundColor Cyan
     }
     # Build and start the MoexLoadTester WPF publisher (mq.MessageQueue -> RabbitMQ).
     if (-not $NoLoadTester) {
