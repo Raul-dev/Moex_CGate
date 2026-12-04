@@ -250,7 +250,9 @@ namespace MQ.dal
                 MetastorageDbContext.Database.SetCommandTimeout(30 * 60); // value in seconds
                 //using (var txn = MetastorageDbContext.Database.BeginTransaction(IsolationLevel.Snapshot))
                 //{
-                MetastorageDbContext.Database.ExecuteSqlRawAsync(cmd, new object[] { session_id, rowCount, bufferId, errMessage }, token).Wait();
+                // Synchronous call on purpose: the ETL runs on a dedicated thread and must not
+                // wait for a ThreadPool continuation under sustained consumer load.
+                MetastorageDbContext.Database.ExecuteSqlRaw(cmd, new object[] { session_id, rowCount, bufferId, errMessage });
                 //txn.Commit();
                 //}
                 //System.Int32' to type 'System.Int64
@@ -491,7 +493,7 @@ END CATCH
             await context.BulkInsertAsync(msgQueueBuffer);
             return true;
         }
-        public async Task<bool> EfBulkInsertBufferAsync(string messagePropertyKey, object[] objArray, CancellationToken token)
+        public bool EfBulkInsertBuffer(string messagePropertyKey, object[] objArray, CancellationToken token)
         {
             try 
             { 
@@ -506,13 +508,15 @@ END CATCH
                     {
                         MsgQueue[] destinationArray = new MsgQueue[objArray.Length];
                         Array.Copy(objArray, destinationArray, objArray.Length);
-                        await context.BulkInsertAsync(entities: destinationArray, cancellationToken: token);
+                        // Synchronous on purpose: this runs on a dedicated bulk thread and
+                        // must not depend on ThreadPool continuations for its completion.
+                        context.BulkInsert(entities: destinationArray);
                     }
                     else
                     {
                         OrdersLogBuffer[] orders_logArray = new OrdersLogBuffer[objArray.Length];
                         Array.Copy(objArray, orders_logArray, objArray.Length);
-                        await context.BulkInsertAsync(orders_logArray, cancellationToken: token);
+                        context.BulkInsert(orders_logArray);
                     }
                 }
                 return true;

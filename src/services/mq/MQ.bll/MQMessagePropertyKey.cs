@@ -259,7 +259,7 @@ namespace MQ.bll
             }
    
             var buff = _messageBufferQueue[prevMessageCurentList].ToArray();
-            bool res = dbHelper.EfBulkInsertBufferAsync(MessagePropertyKey, buff, _cancellationToken).Result;
+            bool res = dbHelper.EfBulkInsertBuffer(MessagePropertyKey, buff, _cancellationToken);
 
             _messageBufferQueue[prevMessageCurentList].Clear();
             if(res)
