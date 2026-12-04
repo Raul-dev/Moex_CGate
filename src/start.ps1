@@ -5,6 +5,8 @@
 # Parameters:
 # $IsDockerSql=$true - Run docker MSSQL server container with database CGate from \images\mssql\dacpac\CGate.dacpac
 #
+# $MqPrefetch=50000 - RabbitMQ prefetch (unacked window) for order workers
+# $MqFlushMs=500 - buffer flush interval, ms
 # Send test messages FROM table [CGate].[mq].[MessageQueue] to Rabbit by command:
 # .\services\mq\MQ\bin\Release\net10.0\MQ.exe SendMsg -d CGate -t mssql
 

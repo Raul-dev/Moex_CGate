@@ -110,7 +110,8 @@ Install-Module VSSetup -Scope AllUsers
 
 `start.ps1` также открывает RabbitMQ Management UI в браузере (логин/пароль копируются
 в буфер обмена; отключить: `-NoRabbitBrowser`) и собирает/запускает WPF-публикатор
-`MoexLoadTester` (отключить: `-NoLoadTester`). Утилита читает сообщения из
+`MoexLoadTester` (отключить: `-NoLoadTester`). Настройки MQ-воркера задаются там же:
+`-MqPrefetch 50000` (окно unacked) и `-MqFlushMs 500` (интервал сброса буфера). Утилита читает сообщения из
 `mq.MessageQueue` и публикует их в очередь `Cgate_FORTS_TRADE_REPL` в формате CGate
 (`Type=crs.OrdersLog`).
 
