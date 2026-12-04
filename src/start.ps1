@@ -1,4 +1,4 @@
-# By default: ./start.ps1
+﻿# By default: ./start.ps1
 # This script build and deploy database CGate to local MSSQL server
 # Run Rabbit docker container and MQ service docker container
 #
