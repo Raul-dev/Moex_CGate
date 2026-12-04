@@ -1,4 +1,4 @@
-﻿# By default: ./start.ps1
+# By default: ./start.ps1
 # This script build and deploy database CGate to local MSSQL server
 # Run Rabbit docker container and MQ service docker container
 #
@@ -250,7 +250,7 @@ try{
     }
     if (-Not $IsDockerSql ) {
         docker compose down -v
-        docker compose up
+        docker compose up --build
     } else {
         
         docker compose -f docker-compose.sqldacpac.yml up -d
