@@ -24,6 +24,8 @@ param(
     [string]$Queue = 'Cgate_FORTS_TRADE_REPL_TEST',
     [string]$SqlUser = 'CGateUser',
     [string]$SqlPassword = 'MyPassword321!',
+    [string]$RabbitUser = 'admin',
+    [string]$RabbitPassword = 'admin',
     [bool]$IntegratedSecurity = $true,
     [string]$BackupFile = '',
     [switch]$Recreate,
@@ -105,7 +107,7 @@ try {
 } finally { $conn.Dispose() }
 
 Write-Host "Ensuring RabbitMQ test queue $Queue ..."
-$auth = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes('admin:admin')) }
+$auth = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("${RabbitUser}:${RabbitPassword}")) }
 $queueUri = 'http://localhost:15672/api/queues/%2F/' + [uri]::EscapeDataString($Queue)
 try {
     Invoke-RestMethod -Uri $queueUri -Headers $auth -TimeoutSec 10 | Out-Null

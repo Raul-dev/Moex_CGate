@@ -1,0 +1,19 @@
+﻿{
+    "timestamp_utc":  "2026-12-04T14:53:36.3987676Z",
+    "git_sha":  "e566396fa507a3a4b07bc7e3ae471af749f393a4",
+    "branch":  "perf/restore-nov2024",
+    "database":  "CGatePerf",
+    "queue":  "Cgate_FORTS_TRADE_REPL_TEST",
+    "runs":  null,
+    "target_msg_per_sec":  7291,
+    "median_msg_per_sec":  7822.4,
+    "min_msg_per_sec":  7822.4,
+    "max_msg_per_sec":  7822.4,
+    "median_mb_per_sec":  56.29,
+    "failed_runs":  0,
+    "passed":  true,
+    "label":  "start-20261204T145213Z",
+    "result_files":  [
+                         "F:\\Work\\GitMy\\Moex_CGate\\benchmarks\\results\\start-20261204T145213Z-1.json"
+                     ]
+}

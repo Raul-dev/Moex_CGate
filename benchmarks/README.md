@@ -4,6 +4,15 @@ This directory contains the benchmark harness used to investigate and fix the 20
 performance regression of `MQ.exe GetMsg`. It measures the real production path
 (RabbitMQ subscription, batch buffer insert, parallel ETL), not a synthetic copy.
 
+Quick entry point from the repository root:
+
+```powershell
+.\start_benchmark.ps1
+```
+
+It creates `CGatePerf`/the test queue if needed, runs three full E runs and exits with
+code 0 only when the median is at least 7 291 msg/s (see the verdict JSON in `results/`).
+
 ## 1. Safety rules
 
 - Never run it against the production `CGate` database or the production queue.
