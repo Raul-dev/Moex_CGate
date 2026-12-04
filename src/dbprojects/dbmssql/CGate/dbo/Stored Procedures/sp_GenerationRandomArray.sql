@@ -10,78 +10,84 @@ TRUNCATE TABLE [mq].[MessageQueue]
 
 */
 CREATE   PROCEDURE [dbo].[sp_GenerationRandomArray](
-@SchemaName sysname,
-@TableName sysname
+    @SchemaName sysname,
+    @TableName sysname
 )
 AS
 BEGIN
+    SET NOCOUNT ON;
 
-  SET NOCOUNT ON;
-  DECLARE @FullName varchar(256),
-    @Array varchar(max),
-    @ArrayItem varchar(max),
-    @Rand float,
-    @column_id int, 
-    @object_id int, 
-    @system_type_id int, 
-    @max_length int, 
-    @Range varchar(200),
-    @MsgCount int =1,
-    @MsgId uniqueidentifier,
-    @StrMsg varchar(100)
+    DECLARE @FullName nvarchar(256) = QUOTENAME(@SchemaName) + '.' + QUOTENAME(@TableName),
+            @ObjectId int,
+            @MsgCount int,
+            @Array varchar(max),
+            @MsgId uniqueidentifier = NEWID(),
+            @StrMsg varchar(100);
 
-
-  SET @FullName = @SchemaName+'.'+@TableName
-  SET @MsgCount = RAND() * 20 + 3
-  SET @StrMsg = 'Generated 1 message with ' + CAST(@MsgCount AS varchar(25)) + ' Orders.'
-  EXEC audit.sp_Print @StrMsg
-
-  WHILE @MsgCount > 0 BEGIN
-  
-    SELECT
-      @column_id  = column_id, 
-      @object_id = object_id, 
-      @system_type_id = system_type_id, 
-      @max_length = max_length, 
-      @Range = [Range]
-     FROM [dbo].[DataGeneration]
-    WHERE object_id = OBJECT_ID(@SchemaName+'.'+@TableName)
-    AND column_id = 1
-  
-    SET @ArrayItem = NULL
-    WHILE @column_id IS NOT NULL BEGIN
-
-      SELECT @ArrayItem = ISNULL(@ArrayItem + ',','') + '"' + dbo.fn_GenerationRandomField(@system_type_id, @max_length, RAND(),NEWID(),@Range) + '"'
-      IF @ArrayItem IS NULL BEGIN
-        SELECT @MsgCount, @column_id, @ArrayItem
-        RETURN -1
-      END
-      SET @column_id = (SELECT TOP 1 column_id  FROM [dbo].[DataGeneration] WHERE object_id = OBJECT_ID(@SchemaName+'.'+@TableName)  AND column_id > @column_id ORDER BY Id)
-      
-      SELECT
-        @column_id  = column_id, 
-        @object_id = object_id, 
-        @system_type_id = system_type_id, 
-        @max_length = max_length, 
-        @Range = [Range]
-      FROM [dbo].[DataGeneration]
-      WHERE object_id = OBJECT_ID(@SchemaName + '.' + @TableName)
-      AND column_id = @column_id
-    END
-    SET @Array = ISNULL(@Array +',','') + '[' + @ArrayItem + ']'
-    SET @MsgCount = @MsgCount - 1
-  
-  END
-  SET @Array = '[' + @Array + ']'
-  
-  SET @MsgId = NEWID()
-
-  IF NOT @Array IS NULL 
-      INSERT [mq].[MessageQueue] ([SessionId], [MessageId], [MessageBody], [MessageKey])
-      SELECT 0, @MsgId, @Array, @SchemaName + '.' + @TableName
-  ELSE BEGIN
-    SET @StrMsg = 'NULL msg skip'
-    EXEC audit.sp_Print @StrMsg
-  END
+    -- Получаем object_id один раз
+    SET @ObjectId = OBJECT_ID(@FullName);
     
+    IF @ObjectId IS NULL
+    BEGIN
+        EXEC audit.sp_Print 'Object not found';
+        RETURN -1;
+    END
+
+    -- Генерируем количество записей (от 3 до 22)
+    SET @MsgCount = ABS(CHECKSUM(NEWID())) % 20 + 3;
+    SET @StrMsg = 'Generated 1 message with ' + CAST(@MsgCount AS varchar(25)) + ' Orders.';
+    EXEC audit.sp_Print @StrMsg;
+
+    -- Кэшируем метаданные колонок во временную таблицу
+    SELECT 
+        column_id,
+        system_type_id,
+        max_length,
+        [Range]
+    INTO #Cols
+    FROM [dbo].[DataGeneration]
+    WHERE object_id = @ObjectId;
+
+    -- Если колонок нет, выходим
+    IF NOT EXISTS (SELECT 1 FROM #Cols)
+    BEGIN
+        EXEC audit.sp_Print 'No columns in DataGeneration';
+        RETURN -1;
+    END;
+
+    -- Генерируем весь JSON-массив одним пакетным запросом без циклов
+    WITH Tally AS (
+        SELECT TOP (@MsgCount) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS RowNum
+        FROM sys.all_columns
+    ),
+    GeneratedRows AS (
+        SELECT 
+            t.RowNum,
+            '[' + STRING_AGG(
+                '"' + dbo.fn_GenerationRandomField(
+                    c.system_type_id, 
+                    c.max_length, 
+                    RAND(CHECKSUM(NEWID())), -- Уникальный seed для каждой ячейки
+                    NEWID(), 
+                    c.[Range]
+                ) + '"', 
+                ','
+            ) WITHIN GROUP (ORDER BY c.column_id) + ']' AS RowJson
+        FROM Tally t
+        CROSS JOIN #Cols c
+        GROUP BY t.RowNum
+    )
+    SELECT @Array = '[' + STRING_AGG(CAST(RowJson AS varchar(max)), ',') WITHIN GROUP (ORDER BY RowNum) + ']'
+    FROM GeneratedRows;
+
+    -- Вставка результата
+    IF @Array IS NOT NULL
+    BEGIN
+        INSERT INTO [mq].[MessageQueue] ([SessionId], [MessageId], [MessageBody], [MessageKey])
+        VALUES (0, @MsgId, @Array, @SchemaName + '.' + @TableName);
+    END
+    ELSE
+    BEGIN
+        EXEC audit.sp_Print 'NULL msg skip';
+    END
 END
