@@ -29,10 +29,11 @@ public sealed class LoadTestOptions
     public string VirtualHost { get; set; } = "/";
     public string UserName { get; set; } = "admin";
     public string Password { get; set; } = "admin";
-    public string Exchange { get; set; } = "amq.fanout";
+    /// <summary>Обменник; пусто = публикация напрямую в очередь через default exchange.</summary>
+    public string Exchange { get; set; } = "";
 
-    /// <summary>Тестовая очередь. По умолчанию изолированная, не production.</summary>
-    public string Queue { get; set; } = "Cgate_FORTS_TRADE_REPL_TEST";
+    /// <summary>Очередь, которую слушает основной воркер MQ (REPL).</summary>
+    public string Queue { get; set; } = "Cgate_FORTS_TRADE_REPL";
 
     public bool DeclareTopology { get; set; } = true;
 

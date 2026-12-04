@@ -6,10 +6,14 @@
 - AMQP `Type` = `MessageKey` (для ордеров — `crs.OrdersLog`);
 - тело = `MessageBody` без преобразований (JSON-массив ордеров);
 - `DeliveryMode = Persistent`, `MessageId` генерируется заново, `ContentType = text/plain`;
-- публикация идёт в `amq.fanout` с привязкой тестовой очереди.
+- по умолчанию публикация идёт **напрямую в очередь** (default exchange), чтобы не
+  дублировать сообщения во все очереди, привязанные к `amq.fanout`;
+- если указать Exchange, утилита привяжет очередь к нему (для `amq.fanout` ключ
+  игнорируется, для direct используется `MessageKey`).
 
-По умолчанию используется изолированная очередь `Cgate_FORTS_TRADE_REPL_TEST`, а не
-production `Cgate_FORTS_TRADE_REPL`.
+По умолчанию используется очередь `Cgate_FORTS_TRADE_REPL`, которую слушает воркер
+`FullRabbit` в `mq.webservice`; для изолированных прогонов укажите другую очередь
+(например `Cgate_FORTS_TRADE_REPL_TEST`) и отдельного consumer'а.
 
 ## Запуск
 
@@ -28,7 +32,7 @@ dotnet build .\src\Tools\MoexLoadTester\MoexLoadTester.sln -c Release
 | CGate | Windows-аутентификация | вместо SQL-логина |
 | CGate | Лимит сообщений | 0 = все; по умолчанию 50 000 (≈360 МБ в памяти) |
 | RabbitMQ | Хост / порт / VirtualHost / пользователь / пароль | брокер |
-| RabbitMQ | Exchange / Очередь | `amq.fanout` / `Cgate_FORTS_TRADE_REPL_TEST` |
+| RabbitMQ | Exchange / Очередь | пусто (direct-to-queue) / `Cgate_FORTS_TRADE_REPL` |
 | Нагрузка | Сообщений в секунду | целевой темп |
 | Нагрузка | Длительность, сек | 0 = до кнопки «Стоп» |
 | Нагрузка | Публикаторов | число каналов (IModel) |

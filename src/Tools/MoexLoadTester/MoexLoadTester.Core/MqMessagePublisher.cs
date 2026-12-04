@@ -49,10 +49,13 @@ public sealed class MqMessagePublisher : IDisposable
 
     private void DeclareTopology(IModel channel)
     {
-        // amq.fanout — встроенный обменник, объявлять его нельзя; проверяем пассивно.
-        channel.ExchangeDeclarePassive(_options.Exchange);
         channel.QueueDeclare(_options.Queue, durable: true, exclusive: false, autoDelete: false);
-        // fanout игнорирует routing key; для direct-обменника ключ = MessageKey.
+        if (string.IsNullOrWhiteSpace(_options.Exchange))
+            return;
+
+        // Встроенный amq.fanout нельзя объявлять; проверяем пассивно.
+        channel.ExchangeDeclarePassive(_options.Exchange);
+        // Для fanout ключ игнорируется; для direct-обменника нужен routing key.
         channel.QueueBind(_options.Queue, _options.Exchange, string.Empty);
     }
 
@@ -69,7 +72,10 @@ public sealed class MqMessagePublisher : IDisposable
         var tag = channel.NextPublishSeqNo;
         if (sampleLatency) metrics.TrackSample(tag);
 
-        channel.BasicPublish(_options.Exchange, routingKey: message.MessageKey, mandatory: true, props, message.Body);
+        // Пустой exchange = default exchange, routing key должен быть именем очереди.
+        var exchange = string.IsNullOrWhiteSpace(_options.Exchange) ? string.Empty : _options.Exchange;
+        var routingKey = string.IsNullOrWhiteSpace(_options.Exchange) ? _options.Queue : message.MessageKey;
+        channel.BasicPublish(exchange, routingKey: routingKey, mandatory: true, props, message.Body);
         metrics.OnSent(message.Body.Length);
     }
 
