@@ -11,7 +11,8 @@
 Param (
     [parameter(Mandatory=$false)][bool]$IsUpdate=$false,
     [parameter(Mandatory=$false)][bool]$IsDockerSql=$false,
-    [parameter(Mandatory=$false)][bool]$IsRecreateDockerContainer=$true
+    [parameter(Mandatory=$false)][bool]$IsRecreateDockerContainer=$true,
+    [parameter(Mandatory=$false)][bool]$NoLoadTester=$false
   )
   
 function Test-Administrator  
@@ -217,6 +218,27 @@ try{
         } catch {
         }
         exit
+    }
+    # Build and start the MoexLoadTester WPF publisher (mq.MessageQueue -> RabbitMQ).
+    if (-not $NoLoadTester) {
+        $loadTesterProj = Join-Path $CurrentPath 'Tools\MoexLoadTester\MoexLoadTester.Wpf\MoexLoadTester.Wpf.csproj'
+        $loadTesterExe = Join-Path $CurrentPath 'Tools\MoexLoadTester\MoexLoadTester.Wpf\bin\Release\net10.0-windows\MoexLoadTester.Wpf.exe'
+        if (-not (Test-Path $loadTesterProj)) {
+            Write-Host 'MoexLoadTester: project not found - skipped.' -ForegroundColor Yellow
+        } else {
+            Write-Host 'MoexLoadTester: Release build...' -ForegroundColor Cyan
+            try {
+                dotnet build $loadTesterProj -c Release --nologo
+                if ($LASTEXITCODE -eq 0 -and (Test-Path $loadTesterExe)) {
+                    Start-Process -FilePath $loadTesterExe -WorkingDirectory (Split-Path $loadTesterExe)
+                    Write-Host 'MoexLoadTester started.' -ForegroundColor Green
+                } else {
+                    Write-Host 'MoexLoadTester: build failed.' -ForegroundColor Red
+                }
+            } catch {
+                Write-Host ('MoexLoadTester: build/run failed: ' + $_.Exception.Message) -ForegroundColor Yellow
+            }
+        }
     }
     if(-Not (Test-Docker)){
         throw "DOCKER is not running. Visit and download https://docs.docker.com/docker-for-windows/install/ "
