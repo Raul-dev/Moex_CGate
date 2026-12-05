@@ -29,13 +29,20 @@ services:
       retries: 5
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
-      - ASPNETCORE_URLS=http://+:80
+      - ASPNETCORE_URLS=http://+:8080
       - ASPNETCORE_HTTP_PORTS=8080
       #- ASPNETCORE_HTTPS_PORTS=8081
       - RabbitMQSettings__Host=${RABBIT_SERVER:-host.docker.internal}
       - ServiceWebMsgSettings__Workers__0__RabbitMQServSettings__Host=${RABBIT_SERVER:-host.docker.internal}
       - ServiceWebMsgSettings__Workers__1__RabbitMQServSettings__Host=${RABBIT_SERVER:-host.docker.internal}
       - ServiceWebMsgSettings__Workers__2__RabbitMQServSettings__Host=${RABBIT_SERVER:-host.docker.internal}
+      # Batch buffer writes for the order/shard workers (row-by-row is ~1k msg/s).
+      - ServiceWebMsgSettings__Workers__0__IsMultipleMessages=true
+      - ServiceWebMsgSettings__Workers__0__BufferFlushIntervalMs=${MQ_FLUSH_MS:-500}
+      - ServiceWebMsgSettings__Workers__0__RabbitPrefetchCount=${MQ_PREFETCH:-50000}
+      - ServiceWebMsgSettings__Workers__1__IsMultipleMessages=true
+      - ServiceWebMsgSettings__Workers__1__BufferFlushIntervalMs=${MQ_FLUSH_MS:-500}
+      - ServiceWebMsgSettings__Workers__1__RabbitPrefetchCount=${MQ_PREFETCH:-50000}
       - ServiceWebMsgSettings__Workers__0__DataBaseServSettings__ServerType=mssql 
       - ServiceWebMsgSettings__Workers__0__DataBaseServSettings__ServerName=${MQ_SERVER:-host.docker.internal}
       - ServiceWebMsgSettings__Workers__0__DataBaseServSettings__ClientName=${MQ_CLIENTNAME:-client1}
@@ -78,9 +85,4 @@ services:
       rabbit:
         condition: service_healthy
         
-  zipkin:
-    image: ghcr.io/openzipkin/zipkin
-    ports:
-        # Port used for the Zipkin UI and HTTP Api
-      - 9411:9411            
 

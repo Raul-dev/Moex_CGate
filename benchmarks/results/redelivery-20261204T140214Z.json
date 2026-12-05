@@ -1,0 +1,16 @@
+﻿{
+    "run_id":  "redelivery-20261204T140214Z",
+    "utc_timestamp":  "2026-12-04T14:03:29.6630216Z",
+    "published":  239315,
+    "killed_after_committed":  25000,
+    "buffer_rows_after_restart":  239315,
+    "distinct_message_ids":  239315,
+    "duplicate_buffer_rows":  0,
+    "rows_not_found_in_source":  0,
+    "orders_log_final":  99999,
+    "etl_pending_final":  0,
+    "queue_messages_final":  0,
+    "queue_unacked_final":  0,
+    "error":  0,
+    "note":  "Kill happened after the committed messages were ACKed, so this run exercised restart/continuation and payload reconciliation; duplicate redelivery handling is covered by MERGE by PrivateOrderId."
+}

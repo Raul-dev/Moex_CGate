@@ -1,4 +1,4 @@
-﻿
+
 using ClickHouse.Client.ADO.Parameters;
 using ClickHouse.EntityFrameworkCore.Extensions;
 using EFCore.BulkExtensions;
@@ -250,7 +250,9 @@ namespace MQ.dal
                 MetastorageDbContext.Database.SetCommandTimeout(30 * 60); // value in seconds
                 //using (var txn = MetastorageDbContext.Database.BeginTransaction(IsolationLevel.Snapshot))
                 //{
-                MetastorageDbContext.Database.ExecuteSqlRawAsync(cmd, new object[] { session_id, rowCount, bufferId, errMessage }, token).Wait();
+                // Synchronous call on purpose: the ETL runs on a dedicated thread and must not
+                // wait for a ThreadPool continuation under sustained consumer load.
+                MetastorageDbContext.Database.ExecuteSqlRaw(cmd, new object[] { session_id, rowCount, bufferId, errMessage });
                 //txn.Commit();
                 //}
                 //System.Int32' to type 'System.Int64
@@ -491,31 +493,30 @@ END CATCH
             await context.BulkInsertAsync(msgQueueBuffer);
             return true;
         }
-        public async Task<bool> EfBulkInsertBufferAsync(string messagePropertyKey, object[] objArray, CancellationToken token)
+        public bool EfBulkInsertBuffer(string messagePropertyKey, object[] objArray, CancellationToken token)
         {
             try 
             { 
-                if (objArray != null)
+                if (objArray != null && objArray.Length > 0)
                 {
                     using var context = new MetastorageContext(OptionsBuilder.Options);
-                    switch (messagePropertyKey)
+                    // The same rule as MQMessagePropertyKey.SendMsgToLocalQueue: "Unknown"
+                    // is routed to mq.MessageQueue, every other message key is buffered as
+                    // an order log row. Comparing case-insensitively keeps working after the
+                    // metamap keys were renamed to PascalCase (crs.orders_log -> crs.OrdersLog).
+                    if (IsMessageQueueKey(messagePropertyKey))
                     {
-                        // TODO копирование надо переделать 
-                        case "Unknown":
-                            var i = objArray.Length;
-                            MsgQueue[] destinationArray = new MsgQueue[objArray.Length]; //;new List<MsgQueue>(objArray.Length).ToArray();
-                            Array.Copy(objArray, destinationArray, objArray.Length);
-                            await context.BulkInsertAsync(entities: destinationArray, cancellationToken: token);
-                            break;
-                        case "crs.orders_log":
-                            var y = objArray.Length;
-                            OrdersLogBuffer[] orders_logArray = new OrdersLogBuffer[objArray.Length];
-                            Array.Copy(objArray, orders_logArray, objArray.Length);
-                            await context.BulkInsertAsync(orders_logArray, cancellationToken: token);
-                            
-                            break;
-                        default:
-                            throw new Exception($@"Unknown table key {messagePropertyKey}.");
+                        MsgQueue[] destinationArray = new MsgQueue[objArray.Length];
+                        Array.Copy(objArray, destinationArray, objArray.Length);
+                        // Synchronous on purpose: this runs on a dedicated bulk thread and
+                        // must not depend on ThreadPool continuations for its completion.
+                        context.BulkInsert(entities: destinationArray);
+                    }
+                    else
+                    {
+                        OrdersLogBuffer[] orders_logArray = new OrdersLogBuffer[objArray.Length];
+                        Array.Copy(objArray, orders_logArray, objArray.Length);
+                        context.BulkInsert(orders_logArray);
                     }
                 }
                 return true;
@@ -526,6 +527,15 @@ END CATCH
                 return false;
             }
 }
+
+        private static bool IsMessageQueueKey(string? messagePropertyKey)
+        {
+            if (string.IsNullOrEmpty(messagePropertyKey))
+                return false;
+
+            return string.Equals(messagePropertyKey, "Unknown", StringComparison.OrdinalIgnoreCase)
+                || messagePropertyKey.Contains("MessageQueue", StringComparison.OrdinalIgnoreCase);
+        }
 
         public async Task EfBulkInsertAsync(string atrArray, long sessionId, Guid msgId) 
         {

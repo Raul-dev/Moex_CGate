@@ -10,6 +10,22 @@
 
 ![простая архитектура сохранения ордеров moex в базе](./doc/schemaSimple.png)
 
+### Быстрая проверка производительности (benchmark)
+
+Из корня репозитория одной командой:
+
+```powershell
+.\start_benchmark.ps1
+```
+
+Скрипт сам создаст изолированную базу `CGatePerf` (если её ещё нет), тестовую очередь
+`Cgate_FORTS_TRADE_REPL_TEST`, соберёт Release, выполнит **3 прогона полного режима E**
+(RabbitMQ → буфер → параллельный ETL) и завершится с кодом `0` только если медиана
+составляет **не менее 7 291 msg/s**. Сырые замеры и verdict сохраняются в
+`benchmarks/results/`; параметры (повторы, целевая скорость, база, очередь) задаются
+аргументами. Подробная методика — в [benchmarks/README.md](benchmarks/README.md),
+результаты расследования — в [docs/performance-regression-report.md](docs/performance-regression-report.md).
+
 Эта архитектура пишет поступившие сообщения сразу в базу в конечную таблицу ордеров. Merge 1-го сообщения составляет 1–2 секунды в зависимости от размера конечной таблицы crs.OrdersLog. Это в тысячи раз медленнее, чем в многопоточной архитектуре, в которой делается INSERT в BUFFER за 0.29 ms (пакетно 0.1 ms), а Merge выполняется отложенно и, что самое главное, не по одной записи, а пакетно по всем пришедшим за секунду и уже не влияет на общую скорость получения сообщений, которая происходит параллельно, не блокируя таблицу.
 
 Если детальнее рассмотреть процесс, то:
@@ -91,6 +107,22 @@ Install-Module VSSetup -Scope AllUsers
 ```powershell
 ./start.ps1
 ```
+
+`start.ps1` также открывает RabbitMQ Management UI в браузере (логин/пароль копируются
+в буфер обмена; отключить: `-NoRabbitBrowser`) и собирает/запускает WPF-публикатор
+`MoexLoadTester` (отключить: `-NoLoadTester`). Настройки MQ-воркера задаются там же:
+`-MqPrefetch 50000` (окно unacked) и `-MqFlushMs 500` (интервал сброса буфера). Утилита читает сообщения из
+`mq.MessageQueue` и публикует их в очередь `Cgate_FORTS_TRADE_REPL` в формате CGate
+(`Type=crs.OrdersLog`).
+
+Ручная сборка/запуск:
+
+```powershell
+dotnet build .\Tools\MoexLoadTester\MoexLoadTester.sln -c Release
+.\Tools\MoexLoadTester\MoexLoadTester.Wpf\bin\Release\net10.0-windows\MoexLoadTester.Wpf.exe
+```
+
+Подробнее: [`Tools/MoexLoadTester/README.md`](./src/Tools/MoexLoadTester/README.md).
 
 ### MQ CLI — работа с очередью и базой
 

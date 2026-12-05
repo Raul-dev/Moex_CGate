@@ -1,4 +1,4 @@
-﻿using Confluent.Kafka;
+using Confluent.Kafka;
 using MQ.bll.Common;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
@@ -21,6 +21,7 @@ namespace MQ.bll.RabbitMQ
         CancellationToken _cancellationToken;
         AsyncEventingBasicConsumer? _mqConsumer;
         string? _consumeTag;
+        private readonly DeliveryAckTracker _ackTracker;
         
 
         public RabbitMQChannel(BllOption option, CancellationToken cancellationToken)
@@ -29,6 +30,7 @@ namespace MQ.bll.RabbitMQ
             _cancellationToken = cancellationToken;
             _queueName = option.RabbitMQServSettings.DefaultQueue;
             _exchange = option.RabbitMQServSettings.Exchange;
+            _ackTracker = new DeliveryAckTracker((tag, multiple) => _channel!.BasicAckAsync(tag, multiple).AsTask());
         }
         //public RabbitMQChannel(IChannel channel, CancellationToken cancellationToken)
         //{
@@ -113,12 +115,28 @@ namespace MQ.bll.RabbitMQ
         }
         public async Task AcknowledgeMessageAsync(ulong offsetId, bool multiple = false)
         {
-            await _channel!.BasicAckAsync(offsetId, false);
+            await _channel!.BasicAckAsync(offsetId, multiple);
         }
         public async Task RejectMessageAsync(ulong offsetId, bool requeue = true)
         {
             await _channel!.BasicRejectAsync(deliveryTag: offsetId, requeue: true);
 
+        }
+
+        /// <summary>
+        /// Acknowledges a whole flushed buffer. A single multiple-ACK is allowed only when the
+        /// delivery tags form the exact contiguous range (ackBase, maxTag]: that proves every
+        /// tag in the range belongs to this successfully committed batch and no message from
+        /// another buffer/an in-flight delivery can be acknowledged by accident. In every
+        /// other case (interleaved message keys, gaps, a previously failed batch) it falls back
+        /// to individual ACKs, preserving the original per-message semantics.
+        /// </summary>
+        public void AcknowledgeFlushedBatch(IReadOnlyCollection<ulong> deliveryTags, bool committed)
+        {
+            if (!_option.IsConfirmMsgAndRemoveFromQueue)
+                return;
+
+            _ackTracker.Acknowledge(deliveryTags, committed);
         }
         async Task ConsumerSubscription(string queueName)
         {
@@ -126,7 +144,7 @@ namespace MQ.bll.RabbitMQ
             if (_channel != null)
             {
                 await _channel.QueueDeclarePassiveAsync(queueName);
-                await _channel.BasicQosAsync(0, 20000, false);
+                await _channel.BasicQosAsync(0, (ushort)Math.Clamp(_option.RabbitPrefetchCount, 1, 65535), false);
                 _mqConsumer = new AsyncEventingBasicConsumer(_channel);
 
                 _mqConsumer.ReceivedAsync += OnReceivedMessageHandler;
@@ -174,11 +192,14 @@ namespace MQ.bll.RabbitMQ
             IChannel ch = cons.Channel;
             try
             {
-                Log.Debug("Get message ea.DeliveryTag: {0}, _option.IsMultipleMessages {1}, ea.BasicProperties.Type! {2}, _option.IsConfirmMsgAndRemoveFromQueue {3}", ea.DeliveryTag, _option.IsMultipleMessages, ea.BasicProperties.Type!, _option.IsConfirmMsgAndRemoveFromQueue);
+                Log.Verbose("Get message ea.DeliveryTag: {0}, _option.IsMultipleMessages {1}, ea.BasicProperties.Type! {2}, _option.IsConfirmMsgAndRemoveFromQueue {3}", ea.DeliveryTag, _option.IsMultipleMessages, ea.BasicProperties.Type!, _option.IsConfirmMsgAndRemoveFromQueue);
                 if (!_option.IsMultipleMessages)
                 {
-                    // Save single messages to DB 2787 msg/s
-                    await _MQSession!.SaveMsgToDataBaseAsync(ea.BasicProperties.MessageId!, Encoding.UTF8.GetString(ea.Body.ToArray()), ea.BasicProperties.Type!, _cancellationToken);
+                    if (!_option.IsDiagnosticNoSql)
+                    {
+                        // Save single messages to DB 2787 msg/s
+                        await _MQSession!.SaveMsgToDataBaseAsync(ea.BasicProperties.MessageId!, Encoding.UTF8.GetString(ea.Body.Span), ea.BasicProperties.Type!, _cancellationToken);
+                    }
 
                     if (_option.IsConfirmMsgAndRemoveFromQueue)
                     {
@@ -187,9 +208,12 @@ namespace MQ.bll.RabbitMQ
                 }
                 else
                 {
-                    Log.Debug("Save multiple messages");
+                    Log.Verbose("Save multiple messages");
                     // Save multiple messages to DB 6900 msg/s
-                    await _MQSession!.SendMsgToLocalQueue(ea.DeliveryTag, ea.BasicProperties.MessageId!, Encoding.UTF8.GetString(ea.Body.ToArray()), ea.BasicProperties.Type!);
+                    if (!_option.IsDiagnosticNoSql)
+                        await _MQSession!.SendMsgToLocalQueue(ea.DeliveryTag, ea.BasicProperties.MessageId!, Encoding.UTF8.GetString(ea.Body.Span), ea.BasicProperties.Type!);
+                    else if (_option.IsConfirmMsgAndRemoveFromQueue)
+                        await ch.BasicAckAsync(ea.DeliveryTag, false);
                 }
             }
             catch (Exception ex)

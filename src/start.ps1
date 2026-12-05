@@ -5,13 +5,19 @@
 # Parameters:
 # $IsDockerSql=$true - Run docker MSSQL server container with database CGate from \images\mssql\dacpac\CGate.dacpac
 #
+# $MqPrefetch=50000 - RabbitMQ prefetch (unacked window) for order workers
+# $MqFlushMs=500 - buffer flush interval, ms
 # Send test messages FROM table [CGate].[mq].[MessageQueue] to Rabbit by command:
 # .\services\mq\MQ\bin\Release\net10.0\MQ.exe SendMsg -d CGate -t mssql
 
 Param (
     [parameter(Mandatory=$false)][bool]$IsUpdate=$false,
     [parameter(Mandatory=$false)][bool]$IsDockerSql=$false,
-    [parameter(Mandatory=$false)][bool]$IsRecreateDockerContainer=$true
+    [parameter(Mandatory=$false)][bool]$IsRecreateDockerContainer=$true,
+    [parameter(Mandatory=$false)][bool]$NoLoadTester=$false,
+    [parameter(Mandatory=$false)][bool]$NoRabbitBrowser=$false,
+    [parameter(Mandatory=$false)][int]$MqPrefetch=50000,
+    [parameter(Mandatory=$false)][int]$MqFlushMs=500
   )
   
 function Test-Administrator  
@@ -218,6 +224,52 @@ try{
         }
         exit
     }
+    # Открыть RabbitMQ Management UI в браузере, когда брокер поднимется.
+    # Пароль в URL браузеры не подставляют в форму логина, поэтому логин/пароль
+    # копируются в буфер обмена для вставки.
+    if (-not $NoRabbitBrowser) {
+        $rabbitUrl = 'http://localhost:15672/'
+        Start-Job -ScriptBlock {
+            param($url)
+            for ($i = 0; $i -lt 90; $i++) {
+                $client = New-Object System.Net.Sockets.TcpClient
+                try {
+                    $iar = $client.BeginConnect('localhost', 15672, $null, $null)
+                    if ($iar.AsyncWaitHandle.WaitOne(1000) -and $client.Connected) {
+                        Start-Process $url
+                        return
+                    }
+                } catch { } finally { $client.Close() }
+                Start-Sleep -Seconds 2
+            }
+        } -ArgumentList $rabbitUrl | Out-Null
+        try { Set-Clipboard -Value 'admin / admin' } catch { }
+        Write-Host 'RabbitMQ UI: http://localhost:15672/  (admin / admin скопированы в буфер обмена)' -ForegroundColor Cyan
+    }
+    # Build and start the MoexLoadTester WPF publisher (mq.MessageQueue -> RabbitMQ).
+    if (-not $NoLoadTester) {
+        $loadTesterProj = Join-Path $CurrentPath 'Tools\MoexLoadTester\MoexLoadTester.Wpf\MoexLoadTester.Wpf.csproj'
+        $loadTesterExe = Join-Path $CurrentPath 'Tools\MoexLoadTester\MoexLoadTester.Wpf\bin\Release\net10.0-windows\MoexLoadTester.Wpf.exe'
+        if (-not (Test-Path $loadTesterProj)) {
+            Write-Host 'MoexLoadTester: project not found - skipped.' -ForegroundColor Yellow
+        } else {
+            Write-Host 'MoexLoadTester: Release build...' -ForegroundColor Cyan
+            try {
+                dotnet build $loadTesterProj -c Release --nologo
+                if ($LASTEXITCODE -eq 0 -and (Test-Path $loadTesterExe)) {
+                    Start-Process -FilePath $loadTesterExe -WorkingDirectory (Split-Path $loadTesterExe)
+                    Write-Host 'MoexLoadTester started.' -ForegroundColor Green
+                } else {
+                    Write-Host 'MoexLoadTester: build failed.' -ForegroundColor Red
+                }
+            } catch {
+                Write-Host ('MoexLoadTester: build/run failed: ' + $_.Exception.Message) -ForegroundColor Yellow
+            }
+        }
+    }
+    # Параметры MQ-воркера: префетч и интервал сброса буфера (compose подставляет их).
+    $env:MQ_PREFETCH = "$MqPrefetch"
+    $env:MQ_FLUSH_MS = "$MqFlushMs"
     if(-Not (Test-Docker)){
         throw "DOCKER is not running. Visit and download https://docs.docker.com/docker-for-windows/install/ "
     }
@@ -228,7 +280,7 @@ try{
     }
     if (-Not $IsDockerSql ) {
         docker compose down -v
-        docker compose up
+        docker compose up --build
     } else {
         
         docker compose -f docker-compose.sqldacpac.yml up -d

@@ -1,0 +1,22 @@
+﻿{
+    "run_id":  "stability-10min-4k-20261204T132734Z",
+    "utc_timestamp":  "2026-12-04T13:38:43.5832550Z",
+    "git_sha":  "330e5120260fd43d649878a5682f22e408411469",
+    "mode":  "E-stability",
+    "target_rate":  4000,
+    "duration_sec":  600,
+    "total_elapsed_sec":  660.8,
+    "committed_messages":  2399959,
+    "etl_pending_final":  0,
+    "orders_log_final":  99999,
+    "sustained_msg_per_sec":  3999.8,
+    "max_queue_depth":  6729,
+    "max_etl_pending":  36556,
+    "first_half_max_queue":  6443,
+    "second_half_max_queue":  6729,
+    "max_consumer_memory_mb":  261,
+    "errors":  0,
+    "samples_csv":  "F:\\Work\\GitMy\\Moex_CGate\\benchmarks\\results\\stability-10min-4k-20261204T132734Z-samples.csv",
+    "consumer_log":  "F:\\Work\\GitMy\\Moex_CGate\\benchmarks\\results\\logs\\stability-10min-4k-20261204T132734Z-consumer.log",
+    "generator_log":  "F:\\Work\\GitMy\\Moex_CGate\\benchmarks\\results\\logs\\stability-10min-4k-20261204T132734Z-generator.log"
+}

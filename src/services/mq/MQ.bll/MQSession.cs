@@ -1,4 +1,4 @@
-﻿using Azure;
+using Azure;
 using Microsoft.IdentityModel.Tokens;
 using MongoDB.Driver;
 using MQ.bll.Common;
@@ -288,11 +288,13 @@ namespace MQ.bll
             {
                 dbHelper.EfBulkInsertAsync(body, SessionId, new Guid(messageId)).RunSynchronously();
                 ms.IncreaseIncomingMessagesCounter();
+                ms.IncreasePendingEtlMessages(1);
             }
             if (messageTypeId == 2)
             {
                 await dbHelper.SaveMsgToDataBaseAsync(SessionId, GetTableName(messageKey), messageId, body, messageKey, messageTypeId, cancellationToken);
                 ms.IncreaseIncomingMessagesCounter();
+                ms.IncreasePendingEtlMessages(1);
             }
 #pragma warning restore CS8604 // Possible null reference argument.
 
@@ -314,11 +316,13 @@ namespace MQ.bll
             {
                 dbHelper.EfBulkInsertAsync(body, SessionId, new Guid(messageId)).RunSynchronously();
                 ms.IncreaseIncomingMessagesCounter();
+                ms.IncreasePendingEtlMessages(1);
             }
             if (messageTypeId == 2)
             {
                 dbHelper.SaveMsgToDataBase(SessionId, GetTableName(messageKey), messageId, body, messageKey, messageTypeId);
                 ms.IncreaseIncomingMessagesCounter();
+                ms.IncreasePendingEtlMessages(1);
             }
 #pragma warning restore CS8604 // Possible null reference argument.
 

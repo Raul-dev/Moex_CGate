@@ -1,4 +1,4 @@
-﻿using MQ.dal;
+using MQ.dal;
 using System.Diagnostics;
 
 namespace MQ.bll.Common
@@ -33,7 +33,16 @@ namespace MQ.bll.Common
         public int PauseMs { get; set; }
 
         public bool IsKafka { get; set; } = false;
-        public bool IsMultipleMessages { get; set; } = false; // Bulk insert
+        // Historical default (Nov 2024): batch insert into the buffer table. Can be overridden
+        // explicitly in configuration or with GetMsg --multiple-messages.
+        public bool IsMultipleMessages { get; set; } = true; // Bulk insert
+        public int RabbitPrefetchCount { get; set; } = 20000;
+        public int EtlPauseMs { get; set; } = 1000;
+        // 500 ms keeps the prefetch pipeline moving; measured faster than the historical 1 s
+        // flush on the current stand while lowering commit/ACK latency.
+        public int BulkFlushIntervalMs { get; set; } = 500;
+        // Diagnostic-only: consume and acknowledge without writing to SQL (transport ceiling test).
+        public bool IsDiagnosticNoSql { get; set; } = false;
         public KafkaSettings? KafkaServSettings { get; set; }
         public RabbitMQSettings? RabbitMQServSettings { get; set; }
         public CopyMsgSettings? CopyMsgSettings { get; set; }
